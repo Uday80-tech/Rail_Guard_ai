@@ -31,7 +31,7 @@ class TrainStatus:
         self.MOVING_PERCENT = 5.0
         self.STOPPED_PERCENT = 3.0
 
-        self.AVG_MOTION_MOVING = 0.30
+        self.AVG_MOTION_MOVING = 0.25
         self.AVG_MOTION_STOPPED = 0.20
 
         # =========================================
@@ -379,7 +379,7 @@ class TrainStatus:
 
 
         # =========================================
-        # 17. Limit scores
+        # 17. Limit scores 
         # =========================================
 
         self.moving_score = min(
