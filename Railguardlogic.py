@@ -4,7 +4,7 @@ from ultralytics import YOLO
 import cv2
 import time
 
-from backend.train_status import check_train_status
+from train_status import check_train_status
 
 from backend.state import railguard_state, frame_lock
 
