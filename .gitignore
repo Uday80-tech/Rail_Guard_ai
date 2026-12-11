@@ -1,9 +1,19 @@
+#pretrained object detection model files
 models/
+
+#Sample videos
 videos/
+
+#Virtual env
 .venv/
+.vscode/
+
 # Python cache
 __pycache__/
 *.pyc
+
+#saved video after processing
+uploads/
 
 # YOLO model files
 *.pt
