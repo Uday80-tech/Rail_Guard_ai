@@ -1,9 +1,12 @@
 import os
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+from ultralytics import YOLO
+import cv2
+import time
 
+from backend.train_status import check_train_status
 
-from train_status import check_train_status
-
+from backend.state import railguard_state, frame_lock
 
 # function to check side
 def side_of_line(point, line_start, line_end):
@@ -14,6 +17,7 @@ def side_of_line(point, line_start, line_end):
     return 0 if ((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) < 0 else 1
 
 
+       
 def count_peoples(side):
     if side == 0:
         global safe_count
@@ -22,6 +26,13 @@ def count_peoples(side):
     elif side == 1:
         global danger_count
         danger_count += 1
+
+
+def get_danger_persons(side, person_id, danger_persons):
+
+    if side == 1:
+        danger_persons.add(person_id)
+
 
 def alert_system(side , person_id):
     global danger_duration
@@ -50,106 +61,139 @@ def alert_system(side , person_id):
 
 # ==============================================================================================================================
 
-from ultralytics import YOLO
-import cv2
-import math
-import numpy as np
-import time
 
-model = YOLO("models/yolo26m.pt")  #yolo object detection model
+def process_video(video_source, stop_event):
+
+    global safe_count, danger_count
+    global danger_duration, train_status
+
+    model = YOLO("models/yolo26x.pt")
+    cap = cv2.VideoCapture(video_source)
+
+    train_status = "Stopped"
+    danger_duration = {}
+    
+
+    try:
+        while not stop_event.is_set():
+
+            ret, frame = cap.read()
+
+            if not ret:
+                break 
+
+            alert = False
+            safe_count = 0
+            danger_count = 0
+            danger_persons = set() 
+            
+
+            result = model.track(
+                frame,
+                persist=True,
+                tracker="bytetrack.yaml",
+                device=0,
+                imgsz=416,
+                
+                verbose=False   
+            )
+
+            for box in result[0].boxes:
+
+                if int(box.cls[0]) > -1:
+
+                    class_id = int(box.cls[0])
+                    x1, y1, x2, y2 = map(int, box.xyxy[0])
+
+                    if class_id == 6:
+
+                        train_id = (
+                            int(box.id[0])
+                            if box.id is not None else -1
+                        )
+
+                        train_status = check_train_status(
+                            frame,
+                            (x1, y1, x2, y2),
+                            train_id
+                        )
+
+                    ts = train_status == "MOVING"
+
+                    if class_id == 0 and ts:
+
+                        person_id = (
+                            int(box.id[0])
+                            if box.id is not None else -1
+                        )
 
 
-cap = cv2.VideoCapture("videos/merge.mp4") #video source
+                        feet = (int((x1 + x2) / 2), y2)
+
+                        side = side_of_line(
+                            feet,
+                            (215, 800),
+                            (275, 171)
+                        )
+                        
+                        get_danger_persons(side, person_id, danger_persons)
+
+                        cv2.circle(
+                            frame, feet, 1, (255, 255, 255), -1
+                        )
+
+                        cv2.rectangle(
+                            frame,
+                            (x1, y1),
+                            (x2, y2),
+                            (0, 255, 0) if side == 0 else (0, 0, 255),
+                            1
+                        )
+
+                        cv2.putText(
+                            frame,
+                            f"ID: {person_id}",
+                            (x1, y1 - 30),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.6,
+                            (0, 255, 0),
+                            2
+                        )
+
+                        count_peoples(side)
+
+                        if alert_system(side, person_id):
+                            alert = True
 
 
-train_status = "Stopped"
-previous_x = {}
+            
+            success, buffer = cv2.imencode(".jpg", frame)
 
+            if success:
+                with frame_lock:
+                    railguard_state["latest_frame"] = buffer.tobytes()
 
-danger_duration = {}
-
-
-while True:
-    ret,frame = cap.read()
-    if not ret:
-        break
-
-
-
-    # yellow line
-    # cv2.line(img= frame , pt1= (215,800) , pt2= (275,171) ,color= (0,255,255),thickness=5)
-    alert = False
-    safe_count = 0
-    danger_count = 0    
-
-    result = model.track(frame , persist=True , tracker="bytetrack.yaml")
-   
- 
-    for box in result[0].boxes:
-        if int(box.cls[0]) > -1:
-
-            # identifying entities
-            class_id = int(box.cls[0])
-            x1,y1,x2,y2 = map(int , box.xyxy[0])
-
-
-            #detecting train movement
-
-            if class_id == 6:
-
-                train_id = int(box.id[0]) if box.id is not None else -1
-
-                cv2.rectangle(frame , pt1=(x1,y1),pt2=(x2,y2) , color =(255,0,0) , thickness = 1 )
-                cv2.putText(frame , text = f"Train {train_id}"  , org=(x1,y1-10) , fontFace=cv2.FONT_HERSHEY_SIMPLEX , fontScale=0.35 , color=(255,0,0) , thickness=1)
-                train_status = check_train_status(frame,(x1, y1, x2, y2),train_id)
-            ts = True if train_status == "MOVING" else False
-
-            if class_id == 0 and ts :
-
-                #asigning id to persons
-                person_id = int(box.id[0]) if box.id is not None else -1
-
-                # indicating feet
-                feet = (int((x1 + x2)/2) , y2)
-                cv2.circle(frame ,center = feet , radius= 1 , thickness=-1 , color = (255,255,255))
+                    railguard_state["safe_count"] = safe_count
                     
-                # checking and displaying person with zones
-                side = side_of_line(feet ,(215,800), (275,171))
-                cv2.rectangle(frame , pt1=(x1,y1),pt2=(x2,y2) , color =(0,255,0) if side == 0 else (0,0,255) , thickness = 1 )
-                cv2.putText(frame , text = "In Safezone" if side == 0 else "In Danzerzone" , org=(x1,y1-10) , fontFace=cv2.FONT_HERSHEY_SIMPLEX , fontScale=0.35 , color=(255,0,0) , thickness=1)
+                    railguard_state["danger_count"] = danger_count
+                    railguard_state["total_passengers"] = (
+                        safe_count + danger_count
+                    )
+                    railguard_state["train_status"] = train_status
+                    
+                    railguard_state["alert"] = alert
+                    railguard_state["danger_persons"] =list(danger_persons)
 
+    finally:
+        cap.release()
 
+        if isinstance(video_source, str) and os.path.isfile(video_source):
+            os.remove(video_source)
+            print(f"Deleted uploaded video: {video_source}")
 
-                # Person ID text
-                cv2.putText(frame, text = f"ID: {person_id}" ,org = (x1, y1 - 30), fontFace=cv2.FONT_HERSHEY_SIMPLEX, fontScale=0.6, color=(0, 255, 0), thickness=2)
-                
-                #counting person in both zones 
-                          
-                count_peoples(side)
+        cv2.destroyAllWindows()
 
-                # checking duration in danger zone is above 3 sec
-                if alert_system(side, person_id):
-                    alert = True
+        with frame_lock:
+            railguard_state["is_running"] = False
 
-                
-
-
-
-    
-    cv2.putText(frame , f"Alert status :- {alert}" , org=(30,80) ,fontFace=cv2.FONT_HERSHEY_SIMPLEX , fontScale=0.6 , color=(0,255,255) , thickness=2)
-    cv2.putText(frame , f"SAFE COUNT :- {safe_count}" , org=(30,40) ,fontFace=cv2.FONT_HERSHEY_SIMPLEX , fontScale=0.6 , color=(0,255,0) , thickness=2 )
-    cv2.putText(frame , f"DANGER COUNT :- {danger_count}" , org=(30,60) ,fontFace=cv2.FONT_HERSHEY_SIMPLEX , fontScale=0.6 , color=(0,0,255) , thickness=2 )
-    cv2.putText(frame, f"Train Status:- {train_status}" , org = (250, 60), fontFace = cv2.FONT_HERSHEY_SIMPLEX , fontScale=0.6 , color=(255,0,0) , thickness=2)
-                
-
-
-
-    cv2.imshow("Video Frame", frame  )
-
-
-    if cv2.waitKey(1) & 0xFF == ord('x'):
-        break
-    
-
-cap.release()
-cv2.destroyAllWindows()
+        print("Video processing stopped.")
