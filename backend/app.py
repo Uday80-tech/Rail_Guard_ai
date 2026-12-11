@@ -2,7 +2,7 @@ import os
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
 from fastapi import FastAPI, HTTPException, UploadFile, File
-from backend.Railguardlogic import process_video
+from Railguardlogic import process_video
 from fastapi.responses import StreamingResponse
 from backend.state import railguard_state, frame_lock
 from pathlib import Path
