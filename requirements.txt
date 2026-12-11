@@ -1,0 +1,23 @@
+# RailGuard AI - application dependencies
+
+# FastAPI backend and ASGI server
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+
+# Streamlit dashboard and HTTP communication
+streamlit>=1.37
+requests>=2.32
+
+# Computer vision and YOLO object detection/tracking
+opencv-python>=4.10
+ultralytics>=8.4.156
+
+# Used by backend.app for secure_filename
+Werkzeug>=3.0
+
+# NOTE:
+# PyTorch is required by Ultralytics. Install the appropriate PyTorch build
+# for your machine separately (CPU or NVIDIA CUDA), using the official
+# PyTorch installation selector: https://pytorch.org/get-started/locally/
+# Avoid pinning torch in this file because CPU/CUDA builds differ by system.
